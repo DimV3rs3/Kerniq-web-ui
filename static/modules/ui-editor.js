@@ -278,11 +278,20 @@ function loadChats() {
   chats = [];
 }
 let chatsLoaded = false;
+let _saveChatsTimer = null;
+let _saveChatsPendingSince = 0;
 function saveChats() {
   if (!chatsLoaded) return;
-  clearTimeout(saveChats._t);
-  const body = JSON.stringify({ chats, active_id: activeChatId || '' });
-  saveChats._t = setTimeout(() => {
+  const now = Date.now();
+  if (!_saveChatsPendingSince) _saveChatsPendingSince = now;
+  // A continuous stream keeps resetting a plain debounce; cap the wait at 2 s
+  // so long generations still persist periodically. The body is serialized only
+  // when the save actually fires, not on every token.
+  const wait = Math.max(0, Math.min(250, 2000 - (now - _saveChatsPendingSince)));
+  clearTimeout(_saveChatsTimer);
+  _saveChatsTimer = setTimeout(() => {
+    _saveChatsPendingSince = 0;
+    const body = JSON.stringify({ chats, active_id: activeChatId || '' });
     api('/api/ui/chats', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body,
@@ -292,11 +301,12 @@ function saveChats() {
         loadChatsFromServer().then(() => { renderChatList(); renderMessages(); });
       }
     }).catch(() => {});
-  }, 250);
+  }, wait);
 }
 function flushChats() {
   if (!chatsLoaded) return;
-  clearTimeout(saveChats._t);
+  clearTimeout(_saveChatsTimer);
+  _saveChatsPendingSince = 0;
   try {
     fetch('/api/ui/chats', {
       method: 'PUT',
@@ -453,9 +463,9 @@ function compactTriggerPercent() {
     const draft = (typeof draftPlugins !== 'undefined' && draftPlugins['plugin_context_compact']) || null;
     const values = (draft && draft.values) || (plug && plug.values) || {};
     const n = Number(values.trigger_percent);
-    if (n >= 10 && n <= 95) return Math.round(n);
+    if (n >= 50 && n <= 95) return Math.round(n);
   } catch (_) {}
-  return 75;
+  return 85;
 }
 function setFooterCompact() {
   const el = document.getElementById('footer-compact');

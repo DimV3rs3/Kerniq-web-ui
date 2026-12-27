@@ -1181,6 +1181,12 @@ class UIHandler(BaseHTTPRequestHandler):
             return _json(self, 200, self._clear_root(data))
         if path == "/api/usage":
             return _json(self, 200, self._save_folder_limits(data))
+        if path == "/api/memory/bind":
+            return _json(self, 200, self._memory_bind(data))
+        if path == "/api/memory/unbind":
+            return _json(self, 200, self._memory_unbind())
+        if path == "/api/memory/resume":
+            return _json(self, 200, self._memory_resume())
         if path == "/api/attachments/import":
             return _json(self, 200, self._import_attachment(data))
         if path == "/api/chat/cancel":
@@ -1468,33 +1474,86 @@ class UIHandler(BaseHTTPRequestHandler):
         }
 
     def _folder_usage(self) -> Dict[str, Any]:
-        from Kerniq.storage.folder_usage import account
+        from pathlib import Path
 
+        from Kerniq.devtools.paths import find_project_root
+        from Kerniq.settings.ui_store import UiSettingsStore
+        from Kerniq.storage.binding import service_size, standard_folder, status
+        from Kerniq.storage.folder_usage import purge_older_than, row_for_setting
+
+        ui = UiSettingsStore(_state_dir()).load()
+        agent = ui.agent
+        project = find_project_root()
         rows = []
-        for name, folder in self._folder_roots().items():
-            if name == "downloads":
-                from Kerniq.storage.folder_usage import purge_older_than
-
+        for name in ("workspace", "attachments", "downloads"):
+            setting = str(getattr(agent, name, "") or f"./{name}")
+            folder = (Path(project) / name) if project is not None else Path(setting)
+            if name == "downloads" and standard_folder(setting, name) and project is not None:
                 purge_older_than(folder, 30)
-            row = account(folder)
-            row["name"] = name
-            if name == "downloads":
-                row["retention_days"] = 30
+            row = row_for_setting(name, setting, folder, retention_days=30 if name == "downloads" else 0)
             rows.append(row)
-        return {"folders": rows}
+        return {
+            "folders": rows,
+            "service": service_size(_state_dir()),
+            "database": status(_state_dir()),
+        }
 
     def _save_folder_limits(self, data: dict) -> Dict[str, Any]:
+        from pathlib import Path
+
+        from Kerniq.devtools.paths import find_project_root
+        from Kerniq.settings.ui_store import UiSettingsStore
+        from Kerniq.storage.binding import set_service_limit, standard_folder
         from Kerniq.storage.folder_usage import parse_quota, set_limit
 
         data = data or {}
-        roots = self._folder_roots()
-        for name, folder in roots.items():
-            if name not in data and name + "_amount" not in data:
-                continue
-            amount = data.get(name + "_amount", data.get(name))
-            unit = data.get(name + "_unit") or data.get("unit") or "gb"
-            set_limit(folder, parse_quota(amount, str(unit)))
+        if "service_amount" in data or "service" in data:
+            amount = data.get("service_amount", data.get("service"))
+            unit = data.get("service_unit") or data.get("unit") or "mb"
+            set_service_limit(_state_dir(), parse_quota(amount, str(unit)))
+        ui = UiSettingsStore(_state_dir()).load()
+        agent = ui.agent
+        project = find_project_root()
+        if project is not None:
+            for name in ("workspace", "attachments", "downloads"):
+                if name not in data and name + "_amount" not in data:
+                    continue
+                setting = str(getattr(agent, name, "") or f"./{name}")
+                if not standard_folder(setting, name):
+                    continue
+                amount = data.get(name + "_amount", data.get(name))
+                unit = data.get(name + "_unit") or data.get("unit") or "gb"
+                set_limit(Path(project) / name, parse_quota(amount, str(unit)))
         return self._folder_usage()
+
+    def _memory_bind(self, data: dict) -> Dict[str, Any]:
+        from Kerniq.storage.binding import bind
+
+        data = data or {}
+        result = bind(_state_dir(), {
+            "engine": data.get("engine"),
+            "host": data.get("host"),
+            "port": data.get("port"),
+            "user": data.get("user"),
+            "password": data.get("password"),
+            "name": data.get("name") or "kerniq",
+        })
+        result["usage"] = self._folder_usage()
+        return result
+
+    def _memory_unbind(self) -> Dict[str, Any]:
+        from Kerniq.storage.binding import unbind
+
+        result = unbind(_state_dir())
+        result["usage"] = self._folder_usage()
+        return result
+
+    def _memory_resume(self) -> Dict[str, Any]:
+        from Kerniq.storage.binding import resume
+
+        result = resume(_state_dir())
+        result["usage"] = self._folder_usage()
+        return result
 
     def _clear_root(self, data: dict) -> Dict[str, Any]:
         import shutil
@@ -1859,6 +1918,9 @@ class UIHandler(BaseHTTPRequestHandler):
                     )
                     if spec is not None and spec.loader is not None:
                         mod = importlib.util.module_from_spec(spec)
+                        # dataclasses resolve ``cls.__module__`` through sys.modules, so
+                        # register the module before exec.
+                        sys.modules[spec.name] = mod
                         spec.loader.exec_module(mod)
                         cls = getattr(mod, "PluginImpl", None)
                         if cls is not None:
@@ -2080,6 +2142,17 @@ class UIHandler(BaseHTTPRequestHandler):
                 if key in current:
                     values[key] = current[key]
         saved = store.save(kind, cid, values, schema)
+        if kind == "plugin":
+            # The store redacts password-like keys, so hand the live plugin the
+            # posted values before they are sealed away.
+            try:
+                from Kerniq.plugins.live import get_plugin as live_get
+
+                live_inst = live_get(cid)
+                if live_inst is not None and hasattr(live_inst, "apply_settings"):
+                    live_inst.apply_settings(values or {})
+            except Exception:
+                logger.exception("plugin apply_settings after save failed")
         if enabled is not None and kind == "tool":
             from Kerniq.settings.loader import SettingsProvider
             from Kerniq.tools.settings import ToolSettingsStore
@@ -2804,6 +2877,9 @@ class UIHandler(BaseHTTPRequestHandler):
             if spec is None or spec.loader is None:
                 continue
             mod = importlib.util.module_from_spec(spec)
+            # dataclasses resolve ``cls.__module__`` through sys.modules, so
+            # register the module before exec.
+            sys.modules[spec.name] = mod
             spec.loader.exec_module(mod)
             cls = getattr(mod, "PluginImpl", None)
             if cls is None:
@@ -3282,6 +3358,7 @@ async def _run_agent_async(run_id: str, task: str, data: dict | None = None) -> 
         spec = importlib.util.spec_from_file_location("kerniq_git_session_engine", engine_path)
         if spec and spec.loader and engine_path.is_file():
             module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
             spec.loader.exec_module(module)
             module.note_session_start(ws, str(data.get("chat_id") or run_id))
     except Exception:
@@ -4253,6 +4330,8 @@ async def _run_agent_async(run_id: str, task: str, data: dict | None = None) -> 
             external_read_only=read_only_external,
             image_paths=pictures or None,
             attachment_aliases=attachment_map or None,
+            chat_id=chat_id,
+            mcp_imports=_chat_log().mcp_imports(chat_id),
         )
 
     if _is_cancelled():
@@ -4261,6 +4340,12 @@ async def _run_agent_async(run_id: str, task: str, data: dict | None = None) -> 
 
     try:
         result = await _one(user_task, history_msgs or None, mode, initial_plan, initial_archive, None, True, image_paths)
+        try:
+            imported = (getattr(agent, "last_context", None) and agent.last_context.metadata or {}).get("mcp_imports")
+            if isinstance(imported, list):
+                _chat_log().set_mcp_imports(chat_id, imported)
+        except Exception:
+            logger.exception("mcp import list was not saved")
     except Exception as e:
         if _is_cancelled():
             _finish_cancelled()
@@ -4422,6 +4507,7 @@ async def _run_agent_async(run_id: str, task: str, data: dict | None = None) -> 
         spec = importlib.util.spec_from_file_location("kerniq_git_session_engine", engine_path)
         if spec and spec.loader and engine_path.is_file():
             module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
             spec.loader.exec_module(module)
             module.commit_session(ws, str(data.get("chat_id") or run_id))
     except Exception:
@@ -4434,7 +4520,7 @@ class PluginImpl(Plugin):
         self._manifest = PluginManifest(
             plugin_id="plugin_web_ui",
             name="Web UI",
-            version="0.2.0",
+            version="0.2.3",
             api_version="1.0",
             entry_point="main.PluginImpl",
             description="Local UI: explorer, editor, chat, and settings",

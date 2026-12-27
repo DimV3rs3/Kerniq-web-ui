@@ -566,54 +566,108 @@ function formatBytes(n) {
   const floored = Math.floor(v * 10 + 1e-9) / 10;
   return floored.toFixed(1) + ' ' + units[i];
 }
+const USAGE_COLORS = { workspace: '#6ea8fe', attachments: '#e5c97a', downloads: '#7dcea0', service: '#b39ddb' };
+function donutSvg(used, limit, color) {
+  const r = 34;
+  const c = 2 * Math.PI * r;
+  const frac = limit > 0 ? Math.max(0, Math.min(1, used / limit)) : 0;
+  const dash = (frac * c).toFixed(2);
+  return '<svg class="donut" viewBox="0 0 100 100" aria-hidden="true">'
+    + '<circle class="donut-track" cx="50" cy="50" r="' + r + '"></circle>'
+    + '<circle class="donut-arc" cx="50" cy="50" r="' + r + '" stroke="' + color + '" stroke-dasharray="' + dash + ' ' + c.toFixed(2) + '"></circle>'
+    + '</svg>';
+}
+function usageAmount(limit) {
+  const gb = limit / (1024 * 1024 * 1024);
+  const asGb = gb >= 1;
+  return {
+    value: String(asGb ? Math.max(1, Math.round(gb)) : Math.max(1, Math.round(limit / (1024 * 1024)))),
+    unit: asGb ? 'gb' : 'mb',
+  };
+}
 function paintFolderUsage(data) {
-  const stack = document.getElementById('usage-stack');
+  const donuts = document.getElementById('memory-donuts');
+  const legend = document.getElementById('memory-legend');
   const rows = document.getElementById('usage-rows');
-  if (!stack || !rows) return;
+  const serviceBox = document.getElementById('memory-service');
+  if (!rows) return;
   const folders = (data && data.folders) || [];
-  const usedSum = folders.reduce((sum, row) => sum + Math.max(0, Number(row.used) || 0), 0);
-  const limitSum = folders.reduce((sum, row) => sum + Math.max(0, Number(row.limit) || 0), 0);
-  let total = document.getElementById('usage-total');
-  if (!total) {
-    total = document.createElement('div');
-    total.id = 'usage-total';
-    total.className = 'usage-total';
-    stack.parentNode.insertBefore(total, stack);
+  const counted = folders.filter(row => row.counted !== false && Number(row.limit) > 0);
+  if (donuts) {
+    donuts.innerHTML = '';
+    counted.forEach(row => {
+      const used = Math.max(0, Number(row.used) || 0);
+      const limit = Math.max(1, Number(row.limit) || 1);
+      const card = document.createElement('div');
+      card.className = 'donut-card';
+      card.innerHTML = donutSvg(used, limit, USAGE_COLORS[row.name] || '#6ea8fe')
+        + '<div class="donut-label"></div>';
+      card.querySelector('.donut-label').textContent = formatBytes(used);
+      donuts.appendChild(card);
+    });
+    const service = data && data.service;
+    if (service && service.measurable) {
+      const used = Math.max(0, Number(service.used) || 0);
+      const limit = Math.max(1, Number(service.limit) || 1);
+      const card = document.createElement('div');
+      card.className = 'donut-card';
+      card.innerHTML = donutSvg(used, limit, USAGE_COLORS.service) + '<div class="donut-label"></div>';
+      card.querySelector('.donut-label').textContent = formatBytes(used);
+      donuts.appendChild(card);
+    }
   }
-  total.textContent = formatBytes(usedSum) + ' / ' + formatBytes(limitSum);
-  stack.innerHTML = '';
-  folders.forEach(row => {
-    const used = Math.max(0, Number(row.used) || 0);
-    if (!used || !limitSum) return;
-    const seg = document.createElement('i');
-    seg.className = 'usage-seg ' + row.name;
-    seg.style.width = (used / limitSum * 100) + '%';
-    seg.title = t(row.name === 'workspace' ? 'workspace' : row.name);
-    stack.appendChild(seg);
-  });
+  if (legend) {
+    legend.innerHTML = '';
+    counted.forEach(row => {
+      const line = document.createElement('div');
+      line.className = 'legend-row';
+      line.innerHTML = '<i class="legend-swatch"></i><span></span>';
+      line.querySelector('i').style.background = USAGE_COLORS[row.name] || '#6ea8fe';
+      const used = Math.max(0, Number(row.used) || 0);
+      const limit = Math.max(1, Number(row.limit) || 1);
+      line.querySelector('span').textContent = t(row.name === 'workspace' ? 'workspace' : row.name)
+        + ' · ' + formatBytes(used) + ' / ' + formatBytes(limit);
+      legend.appendChild(line);
+    });
+    const service = data && data.service;
+    if (service && service.measurable) {
+      const line = document.createElement('div');
+      line.className = 'legend-row';
+      line.innerHTML = '<i class="legend-swatch"></i><span></span>';
+      line.querySelector('i').style.background = USAGE_COLORS.service;
+      line.querySelector('span').textContent = t('serviceData') + ' · '
+        + formatBytes(Math.max(0, Number(service.used) || 0)) + ' / ' + formatBytes(Math.max(1, Number(service.limit) || 1));
+      legend.appendChild(line);
+    }
+  }
   rows.innerHTML = '';
   folders.forEach(row => {
-    const used = Math.max(0, Number(row.used) || 0);
-    const limit = Math.max(1, Number(row.limit) || 1);
     const box = document.createElement('div');
     box.className = 'usage-row';
-    const gb = limit / (1024 * 1024 * 1024);
-    const asGb = gb >= 1;
+    box.setAttribute('data-name', row.name || '');
+    if (row.counted === false) {
+      box.setAttribute('data-counted', '0');
+      box.innerHTML = '<div class="usage-meta"><span></span><span></span></div>';
+      box.querySelector('span').textContent = t(row.name === 'workspace' ? 'workspace' : row.name);
+      box.querySelector('span + span').textContent = t('notCounted');
+      rows.appendChild(box);
+      return;
+    }
+    box.setAttribute('data-counted', '1');
+    const used = Math.max(0, Number(row.used) || 0);
+    const limit = Math.max(1, Number(row.limit) || 1);
+    const picked = usageAmount(limit);
     box.innerHTML = '<div class="usage-meta"><span></span><span></span></div>'
-      + '<div class="usage-line"><i></i></div>'
       + '<div class="row"><input type="number" min="1" step="1" class="usage-amount"/>'
       + '<select class="usage-unit"><option value="gb">GB</option><option value="mb">MB</option></select>'
       + '<button type="button" class="ghost usage-clear"></button></div>';
     box.querySelector('.usage-meta span').textContent = t(row.name === 'workspace' ? 'workspace' : row.name);
     box.querySelector('.usage-meta span + span').textContent = formatBytes(used) + ' / ' + formatBytes(limit)
       + (row.retention_days ? ' · ' + row.retention_days + 'd' : '');
-    const line = box.querySelector('.usage-line i');
-    line.style.width = Math.min(100, used / limit * 100) + '%';
-    line.className = row.name;
     const amount = box.querySelector('.usage-amount');
     const unit = box.querySelector('.usage-unit');
-    amount.value = String(asGb ? Math.round(gb) : Math.max(1, Math.round(limit / (1024 * 1024))));
-    unit.value = asGb ? 'gb' : 'mb';
+    amount.value = picked.value;
+    unit.value = picked.unit;
     amount.oninput = () => markSettingsDirty();
     unit.onchange = () => markSettingsDirty();
     const button = box.querySelector('.usage-clear');
@@ -632,24 +686,174 @@ function paintFolderUsage(data) {
     };
     rows.appendChild(box);
   });
+  paintService(data && data.service);
+  paintDatabase(data && data.database);
+}
+function paintService(service) {
+  const box = document.getElementById('memory-service');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!service || !service.measurable) {
+    const note = document.createElement('p');
+    note.className = 'memory-note';
+    note.textContent = t('serviceUnknown');
+    box.appendChild(note);
+    return;
+  }
+  const used = Math.max(0, Number(service.used) || 0);
+  const limit = Math.max(1, Number(service.limit) || 1);
+  const picked = usageAmount(limit);
+  const row = document.createElement('div');
+  row.className = 'usage-row';
+  row.innerHTML = '<div class="usage-meta"><span></span><span></span></div>'
+    + '<p class="hint"></p>'
+    + '<div class="row"><input type="number" min="1" step="1" class="usage-amount"/>'
+    + '<select class="usage-unit"><option value="gb">GB</option><option value="mb">MB</option></select></div>';
+  row.querySelector('.usage-meta span').textContent = t('serviceData');
+  row.querySelector('.usage-meta span + span').textContent = formatBytes(used) + ' / ' + formatBytes(limit);
+  row.querySelector('.hint').textContent = t('serviceHint');
+  const amount = row.querySelector('.usage-amount');
+  const unit = row.querySelector('.usage-unit');
+  amount.value = picked.value;
+  unit.value = picked.unit;
+  amount.oninput = () => markSettingsDirty();
+  unit.onchange = () => markSettingsDirty();
+  box.appendChild(row);
+}
+function paintDatabase(db) {
+  const box = document.getElementById('memory-db');
+  if (!box) return;
+  const info = db || {};
+  const engines = info.engines || [];
+  const sig = [info.bound ? 1 : 0, info.degraded ? 1 : 0, info.engine || '', engines.map(row => row.id).join(',')].join('|');
+  if (box.getAttribute('data-sig') === sig && box.childElementCount) return;
+  box.setAttribute('data-sig', sig);
+  box.innerHTML = '';
+  const note = document.createElement('p');
+  note.className = 'memory-note';
+  if (info.bound && info.degraded) note.textContent = t('dbDegraded');
+  else if (info.bound) note.textContent = (info.label ? info.label + ' · ' : '') + t('dbBound');
+  else note.textContent = t('dbFiles');
+  box.appendChild(note);
+  if (info.bound) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ghost';
+    button.textContent = t('unbindDb');
+    button.onclick = async () => {
+      const ok = await askConfirm(t('unbindConfirm'), { title: t('memoryData'), ok: t('unbindDb'), cancel: t('cancel'), danger: true });
+      if (!ok) return;
+      const result = await api('/api/memory/unbind', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (result && result.error) toast(String(result.error), true);
+      else toast(t('saved'));
+      box.removeAttribute('data-sig');
+      loadFolderUsage();
+    };
+    box.appendChild(button);
+    return;
+  }
+  const form = document.createElement('div');
+  form.className = 'db-login';
+  const engine = document.createElement('select');
+  engine.id = 'mem-engine';
+  const ready = engines.filter(row => row.driver);
+  (ready.length ? ready : engines).forEach(row => {
+    const option = document.createElement('option');
+    option.value = row.id;
+    option.textContent = row.label || row.id;
+    option.dataset.login = row.needs_login ? '1' : '0';
+    engine.appendChild(option);
+  });
+  const host = document.createElement('input');
+  host.placeholder = t('dbHost');
+  host.value = '127.0.0.1';
+  const port = document.createElement('input');
+  port.placeholder = t('dbPort');
+  port.value = '3306';
+  const user = document.createElement('input');
+  user.placeholder = t('dbUser');
+  user.autocomplete = 'off';
+  const password = document.createElement('input');
+  password.type = 'password';
+  password.placeholder = t('dbPassword');
+  password.autocomplete = 'off';
+  const name = document.createElement('input');
+  name.placeholder = t('dbName');
+  name.value = 'kerniq';
+  const hint = document.createElement('p');
+  hint.className = 'hint';
+  hint.textContent = t('dbPasswordHint');
+  const login = [host, port, user, password, name, hint];
+  const sync = () => {
+    const picked = engine.selectedOptions[0];
+    const needs = picked && picked.dataset.login === '1';
+    login.forEach(el => { el.hidden = !needs; });
+    if (needs && engine.value === 'postgres' && port.value === '3306') port.value = '5432';
+    if (needs && engine.value === 'mysql' && port.value === '5432') port.value = '3306';
+  };
+  engine.onchange = sync;
+  form.appendChild(engine);
+  login.forEach(el => form.appendChild(el));
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ghost';
+  button.textContent = t('bindDb');
+  button.onclick = async () => {
+    const body = {
+      engine: engine.value,
+      host: host.value,
+      port: port.value,
+      user: user.value,
+      password: password.value,
+      name: name.value,
+    };
+    const result = await api('/api/memory/bind', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (result && result.error) toast(String(result.error), true);
+    else toast(t('saved'));
+    password.value = '';
+    box.removeAttribute('data-sig');
+    loadFolderUsage();
+  };
+  form.appendChild(button);
+  box.appendChild(form);
+  sync();
 }
 async function loadFolderUsage() {
   try {
     const data = await api('/api/usage');
     paintFolderUsage(data);
+    const db = data && data.database;
+    if (db && db.bound && db.degraded && !window.__dbAsked) {
+      window.__dbAsked = true;
+      const ok = await askConfirm(t('dbCameBack'), { title: t('memoryData'), ok: t('checkDb'), cancel: t('keepFiles') });
+      if (!ok) return;
+      const result = await api('/api/memory/resume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (result && result.error) toast(String(result.error), true);
+      else toast(t('saved'));
+      const panel = document.getElementById('memory-db');
+      if (panel) panel.removeAttribute('data-sig');
+      loadFolderUsage();
+    }
   } catch (_) {}
 }
 async function saveFolderLimits() {
-  const rows = document.querySelectorAll('#usage-rows .usage-row');
-  if (!rows.length) return;
-  const names = ['workspace', 'attachments', 'downloads'];
+  const rows = document.querySelectorAll('#usage-rows .usage-row[data-counted="1"]');
   const body = {};
-  rows.forEach((row, index) => {
-    const name = names[index];
-    if (!name) return;
-    body[name + '_amount'] = row.querySelector('.usage-amount').value;
-    body[name + '_unit'] = row.querySelector('.usage-unit').value;
+  rows.forEach(row => {
+    const name = row.getAttribute('data-name');
+    const amount = row.querySelector('.usage-amount');
+    const unit = row.querySelector('.usage-unit');
+    if (!name || !amount || !unit) return;
+    body[name + '_amount'] = amount.value;
+    body[name + '_unit'] = unit.value;
   });
+  const service = document.querySelector('#memory-service .usage-amount');
+  const serviceUnit = document.querySelector('#memory-service .usage-unit');
+  if (service && serviceUnit) {
+    body.service_amount = service.value;
+    body.service_unit = serviceUnit.value;
+  }
+  if (!Object.keys(body).length) return;
   await api('/api/usage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 if (!window.__usageTimer) {
@@ -712,6 +916,12 @@ async function loadSettings() {
   const leaveRow = document.getElementById('use-venv-field');
   if (leaveRow) leaveRow.hidden = serverModeOn();
   if (leave) leave.checked = serverModeOn() || a.use_venv !== false;
+  const siteFilter = document.getElementById('s-site-filter');
+  if (siteFilter) siteFilter.checked = !!a.site_filter_enabled;
+  const siteMode = document.getElementById('s-site-filter-mode');
+  if (siteMode) siteMode.value = a.site_filter_mode === 'allow' ? 'allow' : 'deny';
+  const siteHosts = document.getElementById('s-site-filter-hosts');
+  if (siteHosts) siteHosts.value = a.site_filter_hosts || '';
   if (typeof wirePrivilege === 'function') wirePrivilege();
   if (typeof syncPrivilegeFields === 'function') syncPrivilegeFields();
   undoLimit = a.undo_history_size ?? 100;
@@ -2201,8 +2411,8 @@ function syncCompactLimit(panel) {
   if (pctField) pctField.style.display = tokens ? 'none' : '';
   if (tokenField) tokenField.style.display = tokens ? '' : 'none';
   if (trigger && pctInput) {
-    const cap = Math.max(5, Number(trigger.value || 75) - 1);
-    if (Number(pctInput.value) >= Number(trigger.value || 75)) pctInput.value = String(cap);
+    const cap = Math.max(20, Number(trigger.value || 85) - 1);
+    if (Number(pctInput.value) >= Number(trigger.value || 85)) pctInput.value = String(cap);
     pctInput.max = String(cap);
   }
 }
@@ -2267,6 +2477,9 @@ async function saveAllSettings() {
     host_freedom: window.KerniqHostFreedom ? KerniqHostFreedom.checked() : false,
     allow_elevated: !!document.getElementById('s-allow-elevated')?.checked,
     use_venv: serverModeOn() ? true : document.getElementById('s-leave-venv')?.checked !== false,
+    site_filter_enabled: !!document.getElementById('s-site-filter')?.checked,
+    site_filter_mode: document.getElementById('s-site-filter-mode')?.value === 'allow' ? 'allow' : 'deny',
+    site_filter_hosts: document.getElementById('s-site-filter-hosts')?.value || '',
   };
   undoLimit = agent.undo_history_size;
   const apiBody = {

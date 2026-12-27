@@ -10,6 +10,7 @@ async function saveInterface(patch) {
     show_notifications: true, auto_dismiss_notifications: true, agent_chat_full: false,
     theme: document.documentElement.dataset.themeChoice || 'dark',
     tint: 'warm', tint_on: true,
+    ui_scale: 100, code_scale: 100,
   }, settings.interface || {}, patch || {});
   if (serverModeOn()) {
     writeBrowserSettings({
@@ -97,7 +98,46 @@ function applyInterface(row) {
   });
   applyAgentChatFull(data.agent_chat_full === true);
   applyTint(data);
+  applyScales(data);
   requestAnimationFrame(() => { if (typeof syncAllSegs === 'function') syncAllSegs(); });
+}
+function clampPct(n, lo, hi, fallback) {
+  const v = Math.round(Number(n) / 10) * 10;
+  if (!isFinite(v)) return fallback;
+  return Math.min(hi, Math.max(lo, v));
+}
+function applyScales(row) {
+  const data = row || {};
+  const ui = clampPct(data.ui_scale, 70, 160, 100);
+  const code = clampPct(data.code_scale, 60, 220, 100);
+  document.documentElement.style.setProperty('--ui-scale', String(ui / 100));
+  document.documentElement.style.setProperty('--code-scale', String(code / 100));
+  const uiInput = document.getElementById('ui-scale');
+  const codeInput = document.getElementById('code-scale');
+  const uiVal = document.getElementById('ui-scale-val');
+  const codeVal = document.getElementById('code-scale-val');
+  if (uiInput && document.activeElement !== uiInput) uiInput.value = String(ui);
+  if (codeInput && document.activeElement !== codeInput) codeInput.value = String(code);
+  if (uiVal) uiVal.textContent = ui + '%';
+  if (codeVal) codeVal.textContent = code + '%';
+  if (typeof ED !== 'undefined' && ED) {
+    const ed = document.getElementById('editor');
+    if (ed) {
+      const lh = parseFloat(getComputedStyle(ed).lineHeight);
+      if (lh > 0) ED.lineH = lh;
+    }
+    if (typeof measureEditorChar === 'function') measureEditorChar();
+    if (typeof layoutEditor === 'function') layoutEditor();
+    if (typeof renderCodeWindow === 'function') renderCodeWindow(true);
+  }
+}
+let scaleSaveTimer = 0;
+function queueScaleSave(patch) {
+  settings = settings || {};
+  settings.interface = Object.assign({}, settings.interface || {}, patch || {});
+  applyScales(settings.interface);
+  clearTimeout(scaleSaveTimer);
+  scaleSaveTimer = setTimeout(() => saveInterface({}), 180);
 }
 function applyAgentChatFull(full) {
   document.documentElement.dataset.chatFull = full ? '1' : '0';
@@ -718,6 +758,55 @@ watchBenchmark();
     requestAnimationFrame(() => syncSegGlide(btn.parentElement));
   });
   window.addEventListener('resize', () => syncAllSegs());
+  const uiScale = document.getElementById('ui-scale');
+  const codeScale = document.getElementById('code-scale');
+  if (uiScale) uiScale.addEventListener('input', () => {
+    const n = clampPct(uiScale.value, 70, 160, 100);
+    const label = document.getElementById('ui-scale-val');
+    if (label) label.textContent = n + '%';
+    queueScaleSave({ ui_scale: n });
+  });
+  if (codeScale) codeScale.addEventListener('input', () => {
+    const n = clampPct(codeScale.value, 60, 220, 100);
+    const label = document.getElementById('code-scale-val');
+    if (label) label.textContent = n + '%';
+    queueScaleSave({ code_scale: n });
+  });
+  window.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    const node = e.target;
+    const inCode = !!(node && node.closest && node.closest('#editor-panel, #code-wrap, #editor'));
+    e.preventDefault();
+    const cur = (settings && settings.interface) || {};
+    if (inCode) {
+      const now = clampPct(cur.code_scale, 60, 220, 100);
+      const next = clampPct(now + (e.deltaY < 0 ? 10 : -10), 60, 220, now);
+      if (next !== now) queueScaleSave({ code_scale: next });
+    } else {
+      const now = clampPct(cur.ui_scale, 70, 160, 100);
+      const next = clampPct(now + (e.deltaY < 0 ? 10 : -10), 70, 160, now);
+      if (next !== now) queueScaleSave({ ui_scale: next });
+    }
+  }, { passive: false });
+  let pinch = null;
+  window.addEventListener('gesturestart', (e) => {
+    const cur = (settings && settings.interface) || {};
+    const node = e.target;
+    pinch = {
+      inCode: !!(node && node.closest && node.closest('#editor-panel, #code-wrap, #editor')),
+      ui: clampPct(cur.ui_scale, 70, 160, 100),
+      code: clampPct(cur.code_scale, 60, 220, 100),
+    };
+    e.preventDefault();
+  }, { passive: false });
+  window.addEventListener('gesturechange', (e) => {
+    if (!pinch) return;
+    e.preventDefault();
+    const factor = Number(e.scale) || 1;
+    if (pinch.inCode) queueScaleSave({ code_scale: clampPct(pinch.code * factor, 60, 220, pinch.code) });
+    else queueScaleSave({ ui_scale: clampPct(pinch.ui * factor, 70, 160, pinch.ui) });
+  }, { passive: false });
+  window.addEventListener('gestureend', () => { pinch = null; });
   const stop = document.getElementById('btn-run-stop');
   if (stop) stop.addEventListener('click', () => {
     const b = document.getElementById('btn-action');

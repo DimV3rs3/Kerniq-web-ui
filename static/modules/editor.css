@@ -108,16 +108,14 @@
   width: min(280px, 42%);
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
-  background: url("/static/brand/kerniq-white-out.svg") center / contain no-repeat;
-  opacity: 0.55;
+  background-color: var(--muted);
+  -webkit-mask: url("/static/brand/kerniq-mark.svg") center / contain no-repeat;
+  mask: url("/static/brand/kerniq-mark.svg") center / contain no-repeat;
+  opacity: 0.38;
   pointer-events: none;
   z-index: 0;
 }
 .editor-mark[hidden] { display: none !important; }
-html[data-theme="light"] .editor-mark {
-  background-image: url("/static/brand/kerniq-black-out.svg");
-  opacity: 0.22;
-}
 .line-nums {
   position: sticky;
   left: 0;
@@ -130,7 +128,7 @@ html[data-theme="light"] .editor-mark {
   background: var(--bg-0);
   box-shadow: 1px 0 0 var(--line);
   color: var(--faint);
-  font: 13px/20px var(--font-mono);
+  font: calc(13px * var(--code-scale, 1))/calc(20px * var(--code-scale, 1)) var(--font-mono);
   font-variant-ligatures: none;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -151,7 +149,7 @@ html[data-theme="light"] .editor-mark {
   border: 0;
   background: none;
   color: var(--fg);
-  font: 13px/20px var(--font-mono);
+  font: calc(13px * var(--code-scale, 1))/calc(20px * var(--code-scale, 1)) var(--font-mono);
   font-variant-ligatures: none;
   font-kerning: none;
   letter-spacing: normal;
@@ -175,7 +173,7 @@ html[data-theme="light"] .editor-mark {
   color: transparent;
   -webkit-text-fill-color: transparent;     /* the <pre> underneath paints the text */
   caret-color: #e7eaf0;
-  font: 13px/20px var(--font-mono);
+  font: calc(13px * var(--code-scale, 1))/calc(20px * var(--code-scale, 1)) var(--font-mono);
   font-variant-ligatures: none;
   font-kerning: none;
   letter-spacing: normal;

@@ -5,6 +5,8 @@
 
 :root {
   color-scheme: dark;
+  --ui-scale: 1;
+  --code-scale: 1;
 
   /* dark: deeper ground, brighter text, colour that still reads as colour */
   --bg-0: #1b1b1b;
@@ -64,7 +66,7 @@
   --user-border: var(--acc-line);
 }
 
-/* ---- base --------------------------------------------------------------- */
+html { zoom: var(--ui-scale); }
 
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -230,6 +232,8 @@ select {
 select option { background: var(--bg-2); color: var(--fg); }
 
 input[type=number] { width: 150px; max-width: 100%; font-variant-numeric: tabular-nums; }
+input[type=range] { width: 160px; max-width: 100%; accent-color: var(--acc); vertical-align: middle; }
+.scale-val { min-width: 42px; color: var(--muted); font-variant-numeric: tabular-nums; }
 input[type=number]::-webkit-inner-spin-button,
 input[type=number]::-webkit-outer-spin-button { opacity: 0; cursor: pointer; height: 22px; }
 input[type=number]:hover::-webkit-inner-spin-button,

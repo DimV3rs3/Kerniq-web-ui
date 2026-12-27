@@ -548,3 +548,18 @@ body.run-locked #view-settings .stab { pointer-events: auto; opacity: 1; }
 .usage-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
 .usage-row { margin: 12px 0; }
 .usage-amount { width: 88px; }
+
+.memory-part { margin-top: 18px; }
+.memory-part h3 { margin: 0 0 6px; }
+.memory-charts { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.memory-donuts { display: flex; gap: 14px; flex-wrap: wrap; }
+.donut-card { width: 108px; text-align: center; }
+.donut { width: 92px; height: 92px; display: block; margin: 0 auto 4px; }
+.donut-track { fill: none; stroke: var(--bg-2, #2a2a2a); stroke-width: 10; }
+.donut-arc { fill: none; stroke-width: 10; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
+.donut-label { font-size: 12px; color: var(--muted); }
+.memory-legend { display: flex; flex-direction: column; gap: 8px; min-width: 180px; }
+.legend-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.legend-swatch { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.memory-note { margin: 8px 0; color: var(--muted); font-size: 13px; }
+.db-login { display: grid; gap: 8px; margin-top: 8px; }

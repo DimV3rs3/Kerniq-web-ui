@@ -35,6 +35,31 @@ const UI_I18N = {
     available: 'available', ctx: 'ctx', compressAt: 'compress at XX%',
     tabAgent: 'Agent', tabApi: 'API & model', tabPrompt: 'System prompt',
     tabChat: 'Chat', tabTools: 'Tools', tabPlugins: 'Plugins', tabReset: 'Reset settings',
+    tabMemory: 'Memory',
+    memoryTitle: 'Memory',
+    memoryFiles: 'Kerniq files and model files',
+    memoryFilesHint: 'Only the standard folders ./workspace, ./attachments and ./downloads are counted. A custom path is not measured and has no limit.',
+    memoryData: 'Kerniq data',
+    notCounted: 'Custom path. Not counted.',
+    serviceData: 'Service files',
+    serviceHint: 'Settings and other Kerniq data. The limit does not delete them.',
+    serviceUnknown: 'Service data size is not available on this database.',
+    bindDb: 'Bind database',
+    unbindDb: 'Unbind database',
+    dbBound: 'Settings are in the database.',
+    dbFiles: 'Settings are in files.',
+    dbDegraded: 'The database is not answering. Files are in use.',
+    dbCameBack: 'The database Kerniq was using stopped answering. Has it come back?',
+    checkDb: 'Check and move',
+    keepFiles: 'Keep files',
+    dbEngine: 'Database',
+    dbHost: 'Host',
+    dbPort: 'Port',
+    dbUser: 'User',
+    dbPassword: 'Password',
+    dbName: 'Database name',
+    dbPasswordHint: 'The password is stored encrypted.',
+    unbindConfirm: 'Copy settings back to files, check them, then remove the Kerniq tables?',
     workspace: 'Workspace', browse: 'Browse…', maxIterations: 'Max iterations',
     modelTimeout: 'Model response timeout', undoSize: 'Undo history size',
     provider: 'provider', model: 'model', temperature: 'Temperature',
@@ -68,6 +93,13 @@ const UI_I18N = {
     leaveVenv: 'Leave the virtual environment',
     useVenv: 'Use the virtual environment',
     useVenvShort: 'Stay in the sandbox',
+    filterSites: 'Filter sites',
+    filterSitesTip: 'When this is on, web addresses are checked before the model sees them. Block hides the list. Allow shows only the list.',
+    siteListMode: 'Site list mode',
+    blockTheList: 'Block the list',
+    allowOnlyList: 'Allow only the list',
+    domainsAndAddresses: 'Domains and addresses',
+    domainsTip: 'One domain or IP per line. A domain includes its subdomains. An empty allow list blocks every web address.',
     venvOffTitle: 'Turn the virtual environment off?',
     dontNeedVenv: "I don't need that",
     venvOffBody: 'Shell commands will see programs installed on this computer. Wait 3 seconds. Host freedom stays hidden until you confirm, and it stays off.',
@@ -247,6 +279,12 @@ const UI_I18N = {
     layoutTip: 'Agent only hides the editor: chats on the left, the conversation in the centre.',
     layoutEditorOpt: 'Editor + chat',
     layoutAgentOpt: 'Agent only',
+    groupScale: 'Scale',
+    uiScale: 'Interface scale',
+    uiScaleTip: 'Size of the whole interface. Ctrl and the mouse wheel, or a trackpad pinch, changes this. Over the code field it changes only the code.',
+    codeScale: 'Code scale',
+    codeScaleTip: 'Size of the code field relative to the interface. 100% matches the interface.',
+    aiDisclaimer: 'The model can be wrong. Check the answer before you rely on it.',
     groupServer: 'Server',
     bindHost: 'Bind host',
     bindHostTip: '127.0.0.1 = only this computer; 0.0.0.0 = every interface. Applied when Kerniq starts.',
@@ -347,6 +385,7 @@ function applyUiLocale(locale) {
   const tabMap = {
     agent: 'tabAgent', api: 'tabApi', prompt: 'tabPrompt', chat: 'tabChat',
     tools: 'tabTools', plugins: 'tabPlugins', reset: 'tabReset', interface: 'tabInterface',
+    memory: 'tabMemory',
   };
   document.querySelectorAll('.stab').forEach(el => {
     const k = tabMap[el.dataset.tab];
@@ -479,7 +518,7 @@ let settingsDirty = false;
 let settingsHydrating = false;
 let settingsBaseline = "";
 function snapshotSettingsForm() {
-  const ids = ['s-workspace','s-attachments','s-downloads','s-timeout','s-timeout-unit','s-undo-size','s-provider','s-base-url','s-api-token','s-api-temp','s-system','s-max-iter','s-api-max-tokens','s-api-context','s-model','s-include-tools','s-chat-streaming','s-chat-reasoning','s-chat-empty','s-chat-debug','s-chat-title','s-leave-venv'];
+  const ids = ['s-workspace','s-attachments','s-downloads','s-timeout','s-timeout-unit','s-undo-size','s-provider','s-base-url','s-api-token','s-api-temp','s-system','s-max-iter','s-api-max-tokens','s-api-context','s-model','s-include-tools','s-chat-streaming','s-chat-reasoning','s-chat-empty','s-chat-debug','s-chat-title','s-leave-venv','s-site-filter','s-site-filter-mode','s-site-filter-hosts'];
   const o = {};
   ids.forEach(id => {
     const el = document.getElementById(id);
@@ -829,15 +868,30 @@ function mdBlocks(lines, depth) {
   return out.join('\n');
 }
 
+// Markdown output is cached by source text: finished messages repeat the same
+// content on every streaming frame and must not re-render each time.
+const _mdCache = new Map();
+const _MD_CACHE_MAX = 240;
 function renderMarkdown(text) {
   const src = String(text == null ? '' : text);
+  const hit = _mdCache.get(src);
+  if (hit !== undefined) return hit;
+  let html;
   try {
     const raw = src.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
-    return mdBlocks(raw.split('\n'), 0);
+    html = mdBlocks(raw.split('\n'), 0);
   } catch (err) {
     try { console.error('markdown render failed:', err); } catch (_) {}
-    return '<p style="white-space:pre-wrap">' + esc(src) + '</p>';
+    html = '<p style="white-space:pre-wrap">' + esc(src) + '</p>';
   }
+  if (src.length <= 65536) {
+    if (_mdCache.size >= _MD_CACHE_MAX) {
+      const oldest = _mdCache.keys().next().value;
+      if (oldest !== undefined) _mdCache.delete(oldest);
+    }
+    _mdCache.set(src, html);
+  }
+  return html;
 }
 
 

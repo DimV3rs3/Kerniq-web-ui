@@ -131,7 +131,9 @@
     </div>
     <div class="status-bar"><span class="spin" id="agent-spin"></span><span id="agent-status">Ready</span></div>
     <div id="attach-chips"></div>
-    <div class="composer"><div class="composer-box">
+    <div class="composer">
+      <p class="composer-note" data-i18n="aiDisclaimer">The model can be wrong. Check the answer before you rely on it.</p>
+      <div class="composer-box">
       <div class="ta-wrap"><textarea id="prompt" rows="1" placeholder="Ask to edit a file, explain code, or plan the next change…" data-i18n-placeholder="promptPh"></textarea></div>
       <div class="composer-tools">
         <button type="button" id="btn-attach" class="ghost composer-plus" title="Attach" data-i18n-title="attach" aria-label="Attach">+</button>
@@ -156,6 +158,7 @@
         <div id="settings-hits" class="settings-hits" hidden></div>
       </div>
       <div class="stab active" data-tab="agent"><i class="stab-ico" data-i="agent"></i><span class="stab-tx">Agent</span></div>
+      <div class="stab" data-tab="memory"><i class="stab-ico" data-i="chart"></i><span class="stab-tx">Memory</span></div>
       <div class="stab" data-tab="api"><i class="stab-ico" data-i="api"></i><span class="stab-tx">API & model</span></div>
       <div class="stab" data-tab="prompt"><i class="stab-ico" data-i="prompt"></i><span class="stab-tx">System prompt</span></div>
       <div class="stab" data-tab="chat"><i class="stab-ico" data-i="chat"></i><span class="stab-tx">Chat</span></div>
@@ -235,13 +238,43 @@
             <span class="info-tip" tabindex="0" data-tip="On by default. Shown only in developer mode. Turning it off asks you to wait 3 seconds. Host freedom appears only after it is off.">i</span>
           </label>
         </div>
-        <div class="usage-card" id="folder-usage">
-          <h3 data-i18n="folderSpace">Folder space</h3>
-          <p class="hint" data-i18n="folderSpaceHint">Each folder has its own limit for space Kerniq adds. Files that were already there are not counted. The default is 4 GB of new space.</p>
-          <div class="usage-total" id="usage-total"></div>
-          <div class="usage-stack" id="usage-stack"></div>
-          <div id="usage-rows"></div>
+        <div class="field field-check">
+          <label class="check-line">
+            <input type="checkbox" id="s-site-filter" class="soft-check"/>
+            <span data-i18n="filterSites">Filter sites</span>
+            <span class="info-tip" tabindex="0" data-i18n-tip="filterSitesTip" data-tip="When this is on, web addresses are checked before the model sees them. Block hides the list. Allow shows only the list.">i</span>
+          </label>
         </div>
+        <div class="field">
+          <label class="lbl"><span data-i18n="siteListMode">Site list mode</span></label>
+          <select id="s-site-filter-mode">
+            <option value="deny" data-i18n="blockTheList">Block the list</option>
+            <option value="allow" data-i18n="allowOnlyList">Allow only the list</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="lbl"><span data-i18n="domainsAndAddresses">Domains and addresses</span>
+            <span class="info-tip" tabindex="0" data-i18n-tip="domainsTip" data-tip="One domain or IP per line. A domain includes its subdomains. An empty allow list blocks every web address.">i</span>
+          </label>
+          <textarea id="s-site-filter-hosts" rows="5" placeholder="example.com"></textarea>
+        </div>
+      </div>
+      <div class="scard tabp" id="tab-memory" style="display:none">
+        <h2 data-i18n="memoryTitle">Memory</h2>
+        <section class="memory-part">
+          <h3 data-i18n="memoryFiles">Kerniq files and model files</h3>
+          <p class="hint" data-i18n="memoryFilesHint">Only the standard folders ./workspace, ./attachments and ./downloads are counted. A custom path is not measured and has no limit.</p>
+          <div class="memory-charts">
+            <div class="memory-donuts" id="memory-donuts"></div>
+            <div class="memory-legend" id="memory-legend"></div>
+          </div>
+          <div id="usage-rows"></div>
+        </section>
+        <section class="memory-part">
+          <h3 data-i18n="memoryData">Kerniq data</h3>
+          <div id="memory-service"></div>
+          <div id="memory-db"></div>
+        </section>
       </div>
       <div class="scard tabp" id="tab-api" style="display:none">
         <h2 data-i18n="apiModel">API & model</h2>
@@ -527,6 +560,23 @@
               <span data-i18n="agent_chat_full">Full width chat</span>
               <span class="info-tip" tabindex="0" data-i18n-tip="agent_chat_full_tip" data-tip="On: messages use the whole window. The title, status, and input stay in a readable column. Off: the messages stay in that column too.">i</span>
             </label>
+          </div>
+        </div>
+        <div class="set-group">
+          <h3 data-i18n="groupScale">Scale</h3>
+          <div class="field">
+            <label class="lbl" for="ui-scale"><span data-i18n="uiScale">Interface scale</span><span class="info-tip" tabindex="0" data-i18n-tip="uiScaleTip" data-tip="Size of the whole interface. Ctrl and the mouse wheel, or a trackpad pinch, changes this. Over the code field it changes only the code.">i</span></label>
+            <div class="row">
+              <input type="range" id="ui-scale" min="70" max="160" step="10" value="100" data-keep-unlocked/>
+              <span class="scale-val" id="ui-scale-val">100%</span>
+            </div>
+          </div>
+          <div class="field">
+            <label class="lbl" for="code-scale"><span data-i18n="codeScale">Code scale</span><span class="info-tip" tabindex="0" data-i18n-tip="codeScaleTip" data-tip="Size of the code field relative to the interface. 100% matches the interface.">i</span></label>
+            <div class="row">
+              <input type="range" id="code-scale" min="60" max="220" step="10" value="100" data-keep-unlocked/>
+              <span class="scale-val" id="code-scale-val">100%</span>
+            </div>
           </div>
         </div>
         <div class="set-group">

@@ -246,6 +246,100 @@ function renderMessages() {
   });
 }
 
+// Per-row signature used to diff consecutive renders: only changed rows are
+// rebuilt, so a streaming tail costs one node per frame instead of the whole list.
+let _lastRowSigs = null;
+function rowSignature(m) {
+  if (!m || typeof m !== 'object') return 'sys:' + String(m);
+  const text = String(m.content != null ? m.content : (m.text != null ? m.text : ''));
+  const parts = [
+    m.kind || '', m.role || '', m.name || '', m.status || '',
+    m.success === false ? '0' : '1', m.completed ? '1' : '0',
+    String(text.length),
+  ];
+  if (text.length > 96) { parts.push(text.slice(0, 32)); parts.push(text.slice(-32)); }
+  else parts.push(text);
+  if (m.count != null) parts.push('c' + m.count);
+  if (m.op != null) parts.push('o' + m.op);
+  if (m.path != null) parts.push('p' + m.path);
+  if (m.added != null) parts.push('a' + m.added + '/' + (m.removed || 0));
+  return parts.join('|');
+}
+
+function buildMessageNode(m) {
+    const d = document.createElement('div');
+    try {
+    if (m.kind === 'think_collapsed' || m.kind === 'think_live') {
+      buildThinkBlock(d, m);
+    } else if (m.kind === 'assistant_live') {
+      d.className = 'msg bot assistant'; d.innerHTML = renderMarkdown(m.content || '');
+    } else if (m.role === 'user') {
+      buildUserMessage(d, m);
+    } else if (m.role === 'assistant' && (m.kind === 'error' || m.error)) {
+      d.className = 'msg error-card';
+      const debug = !!(settings && settings.chat && settings.chat.developer_mode);
+      let html = '<div class="err-title"></div>';
+      d.innerHTML = html;
+      d.querySelector('.err-title').textContent = m.content || 'Error';
+      if (debug && m.detail) {
+        const pre = document.createElement('pre');
+        pre.className = 'err-detail';
+        pre.textContent = m.detail;
+        d.appendChild(pre);
+      }
+      const next = document.createElement('p');
+      next.className = 'err-next';
+      next.textContent = t('errorNext');
+      d.appendChild(next);
+    } else if (m.role === 'assistant') {
+      d.className = 'msg bot assistant' + (m.completed ? ' completed' : '');
+      d.innerHTML = renderMarkdown(m.content || '');
+      appendBotTools(d, m, !!m.completed);
+    } else if (m.kind === 'tool_agg') {
+      const failed = m.errors || 0;
+      d.className = 'msg tool ' + (failed ? 'err' : 'ok');
+      d.innerHTML = '<span class="tool-ico">' + HAMMER_SVG + '</span><span class="tool-name">' + esc(m.name) + '</span>'
+        + '<span class="tool-state">' + esc(failed ? t('toolFailed') : t('done')) + '</span>'
+        + '<span class="muted">' + esc(toolStatePhrase(m.name, m.count)) + '</span>';
+    } else if (m.kind === 'tool') {
+      const ok = m.success !== false && m.status !== 'error';
+      const pending = m.status === 'pending';
+      d.className = 'msg tool' + (pending ? ' pending' : (ok ? ' ok' : ' err'));
+      const debug = !!(settings && settings.chat && settings.chat.show_tool_details);
+      let body = '<span class="tool-ico">' + HAMMER_SVG + '</span><span class="tool-name">' + esc(m.name) + '</span>'
+        + '<span class="tool-state">' + esc(toolCardState(m)) + '</span>';
+      if (debug && !pending && m.stop_reason && m.stop_reason !== 'completed') body += '<span class="muted">(' + esc(m.stop_reason) + ')</span>';
+      if (debug && !pending && m.args) body += '<span class="tool-detail">' + esc(typeof m.args === 'string' ? m.args : JSON.stringify(m.args)) + '</span>';
+      if (debug && !pending && m.summary) body += '<span class="tool-detail">' + esc(m.summary) + '</span>';
+      d.innerHTML = body;
+    } else if (m.kind === 'file_op') {
+      const col = m.op === 'create' ? 'var(--ok)' : m.op === 'delete' ? 'var(--err)' : 'var(--warn)';
+      d.className = 'msg system';
+      d.innerHTML = `<span style="color:${col}">${m.op === 'create' ? '＋' : m.op === 'delete' ? '✕' : '✎'} ${esc(m.path || '')}${m.added != null ? ` (+${m.added}/-${m.removed || 0})` : ''}</span>`;
+    } else if (m.kind === 'divider') {
+      d.className = 'msg divider';
+      d.textContent = m.content || t('actDivider');
+    } else if (m.kind === 'notice' && m.compact) {
+      d.className = 'msg notice compact-note';
+      const label = t('contextCompacted');
+      const body = (m.content || '').trim();
+      const show = body && body !== label;
+      d.innerHTML = '<details class="compact-fold"' + (show ? ' open' : '') + '>'
+        + '<summary>' + esc(label) + '</summary>'
+        + (show ? '<pre class="compact-body">' + esc(body) + '</pre>' : '')
+        + '</details>';
+    } else if (m.kind === 'notice') {
+      d.className = 'msg notice';
+      d.textContent = m.content || '';
+    } else { d.className = 'msg system'; d.textContent = m.content || ''; }
+    } catch (err) {
+      console.error('message render failed:', err, m);
+      d.className = 'msg system';
+      d.textContent = String(m && (m.content || m.text) || '');
+    }
+    return d;
+}
+
 /* ---------- message actions: copy raw text, collapsible prompts and reasoning ---------- */
 const MSG_ICON = {
   copy: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>',
@@ -509,6 +603,7 @@ function renderMessagesNow() {
     paintEmptyCopy();
     refreshChatHeading();
     stageChat(true);
+    _lastRowSigs = null;
     return;
   }
   const prevTop = el.scrollTop;
@@ -517,73 +612,28 @@ function renderMessagesNow() {
   const clock = (document.timeline && document.timeline.currentTime != null) ? document.timeline.currentTime : performance.now();
   el.style.setProperty('--shimmer-delay', '-' + ((clock % 1900) / 1000).toFixed(3) + 's');
   el.style.setProperty('--pulse-delay', '-' + ((clock % 1200) / 1000).toFixed(3) + 's');
-  el.innerHTML = '';
   const rows = homeRows;
-  rows.forEach(m => {
-    const d = document.createElement('div');
-    try {
-    if (m.kind === 'think_collapsed' || m.kind === 'think_live') {
-      buildThinkBlock(d, m);
-    } else if (m.kind === 'assistant_live') {
-      d.className = 'msg bot assistant'; d.innerHTML = renderMarkdown(m.content || '');
-    } else if (m.role === 'user') {
-      buildUserMessage(d, m);
-    } else if (m.role === 'assistant' && (m.kind === 'error' || m.error)) {
-      d.className = 'msg error-card';
-      const debug = !!(settings && settings.chat && settings.chat.developer_mode);
-      let html = '<div class="err-title"></div>';
-      d.innerHTML = html;
-      d.querySelector('.err-title').textContent = m.content || 'Error';
-      if (debug && m.detail) {
-        const pre = document.createElement('pre');
-        pre.className = 'err-detail';
-        pre.textContent = m.detail;
-        d.appendChild(pre);
+  const sigs = rows.map(rowSignature);
+  let changed = 0;
+  if (_lastRowSigs && _lastRowSigs.length === sigs.length && el.children.length === rows.length && !el.querySelector('.empty-chat')) {
+    // Only rows whose signature changed are rebuilt: during streaming the
+    // tail costs one node per frame instead of the whole message list.
+    const children = Array.from(el.children);
+    for (let i = 0; i < rows.length; i++) {
+      if (sigs[i] !== _lastRowSigs[i]) {
+        children[i].replaceWith(buildMessageNode(rows[i]));
+        changed++;
       }
-      const next = document.createElement('p');
-      next.className = 'err-next';
-      next.textContent = t('errorNext');
-      d.appendChild(next);
-    } else if (m.role === 'assistant') {
-      d.className = 'msg bot assistant' + (m.completed ? ' completed' : '');
-      d.innerHTML = renderMarkdown(m.content || '');
-      appendBotTools(d, m, !!m.completed);
-    } else if (m.kind === 'tool_agg') {
-      const failed = m.errors || 0;
-      d.className = 'msg tool ' + (failed ? 'err' : 'ok');
-      d.innerHTML = '<span class="tool-ico">' + HAMMER_SVG + '</span><span class="tool-name">' + esc(m.name) + '</span>'
-        + '<span class="tool-state">' + esc(failed ? t('toolFailed') : t('done')) + '</span>'
-        + '<span class="muted">' + esc(toolStatePhrase(m.name, m.count)) + '</span>';
-    } else if (m.kind === 'tool') {
-      const ok = m.success !== false && m.status !== 'error';
-      const pending = m.status === 'pending';
-      d.className = 'msg tool' + (pending ? ' pending' : (ok ? ' ok' : ' err'));
-      const debug = !!(settings && settings.chat && settings.chat.show_tool_details);
-      let body = '<span class="tool-ico">' + HAMMER_SVG + '</span><span class="tool-name">' + esc(m.name) + '</span>'
-        + '<span class="tool-state">' + esc(toolCardState(m)) + '</span>';
-      if (debug && !pending && m.stop_reason && m.stop_reason !== 'completed') body += '<span class="muted">(' + esc(m.stop_reason) + ')</span>';
-      if (debug && !pending && m.args) body += '<span class="tool-detail">' + esc(typeof m.args === 'string' ? m.args : JSON.stringify(m.args)) + '</span>';
-      if (debug && !pending && m.summary) body += '<span class="tool-detail">' + esc(m.summary) + '</span>';
-      d.innerHTML = body;
-    } else if (m.kind === 'file_op') {
-      const col = m.op === 'create' ? 'var(--ok)' : m.op === 'delete' ? 'var(--err)' : 'var(--warn)';
-      d.className = 'msg system';
-      d.innerHTML = `<span style="color:${col}">${m.op === 'create' ? '＋' : m.op === 'delete' ? '✕' : '✎'} ${esc(m.path || '')}${m.added != null ? ` (+${m.added}/-${m.removed || 0})` : ''}</span>`;
-    } else if (m.kind === 'divider') {
-      d.className = 'msg divider';
-      d.textContent = m.content || t('actDivider');
-    } else if (m.kind === 'notice') {
-      d.className = 'msg notice';
-      d.textContent = m.content || '';
-    } else { d.className = 'msg system'; d.textContent = m.content || ''; }
-    } catch (err) {
-      console.error('message render failed:', err, m);
-      d.className = 'msg system';
-      d.textContent = String(m && (m.content || m.text) || '');
     }
-    el.appendChild(d);
-  });
-  settleMessageClamps(el);
+  } else {
+    el.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (const m of rows) frag.appendChild(buildMessageNode(m));
+    el.appendChild(frag);
+    changed = rows.length;
+  }
+  _lastRowSigs = sigs;
+  if (changed) settleMessageClamps(el);
   if (stickToBottom) {
     programmaticScroll = true;
     el.scrollTop = el.scrollHeight;
@@ -1186,11 +1236,15 @@ function handleEvent(e) {
     const c = currentChat();
     if (!c) return;
     const label = e.kind === 'compacted'
-      ? t('contextCompacted')
+      ? (e.text || t('contextCompacted'))
       : e.kind === 'trimmed'
         ? t('contextTrimmed')
         : (e.text || '');
-    c.messages.push({ kind: 'notice', content: label });
+    c.messages.push({
+      kind: 'notice',
+      compact: e.kind === 'compacted',
+      content: label,
+    });
     saveChats();
     renderMessages();
     return;

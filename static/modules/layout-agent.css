@@ -68,6 +68,10 @@ html[data-layout="agent"] #view-main.sheet-out #editor-panel {
   display: flex !important;
   opacity: 1 !important;
 }
+html[data-layout="agent"] #view-main.side-only #editor-panel,
+html[data-layout="agent"] #view-main.layout-anim.side-only #editor-panel {
+  display: none !important;
+}
 html[data-layout="agent"] #chat-panel,
 html[data-layout="agent"] #chat-panel.collapsed {
   flex: 1 1 0;
@@ -192,21 +196,12 @@ html[data-layout="agent"] .scroll-bottom { right: 22px; }
   position: relative;
   background: var(--bg-0);
 }
-#view-main.layout-anim.reveal-editor .editor-mark {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  width: min(240px, 30vw);
-  transform: translate(-50%, -50%);
-  opacity: 0.72;
-  z-index: 2;
-  display: block !important;
-}
-#view-main.layout-anim.reveal-editor .editor-mark[hidden] { display: none !important; }
+/* editor -> agent: the canvas under the sheet keeps its size, including the mark */
+#view-main.sheet-out.keep-canvas #explorer { display: flex !important; }
+#view-main.sheet-out.keep-canvas .resizer { display: block !important; }
 #view-main.layout-settle #explorer, #view-main.layout-settle #chat-panel, #view-main.layout-settle #editor-panel { transition: none !important; }
 .resizer.at-limit::after { background: var(--plan); opacity: 1; }
 
 /* the plan floats above the messages: reserve its height so scrolling to the top never hides a prompt behind it */
-html[data-theme="light"] .editor-mark { opacity: .34; }
 .msgs-wrap { --plan-h: 0px; }
 

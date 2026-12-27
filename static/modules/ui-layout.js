@@ -66,7 +66,8 @@ function applyLayout(mode, persist) {
 }
 
 /* animated switch.
-   editor -> agent: side panels fold away, then the conversation takes the window.
+   editor -> agent: fold the open side panels without changing what they show,
+   slide the agent chat in from the right, then open the chat list if it was open.
    agent -> editor: close the chats sidebar if it is open, slide the chat off to the
    right without restyling it, reveal the editor already at full size, then open
    the editor side panels to the size they had last. */
@@ -133,7 +134,7 @@ async function layoutPhase(target, ms, pins) {
 function finishLayoutAnim() {
   const P = layoutPanels();
   P.view.classList.add('layout-settle');
-  P.view.classList.remove('sheet-out', 'sheet-go', 'reveal-editor', 'keep-tree', 'keep-chats');
+  P.view.classList.remove('sheet-out', 'sheet-go', 'reveal-editor', 'keep-tree', 'keep-chats', 'keep-canvas', 'side-only');
   [P.ex, P.ed, P.ch].forEach(el => {
     ['width', 'flex', 'transition', '--pin'].forEach(prop => el.style.removeProperty(prop));
     el.style.transform = '';
@@ -169,17 +170,14 @@ async function switchLayout(next) {
     P.ex.classList.remove('collapsed'); P.ch.classList.remove('collapsed');
     freezePanels(start);
     if (next === 'agent') {
-      document.documentElement.dataset.tone = 'agent';
-      typePillLabel(t('agentLabel'));
-      const editorW = start.ed + start.ex + start.ch;
       const pins = {};
+      if (start.ex > 0) pins.ex = start.ex;
       if (start.ch > 0) pins.ch = start.ch;
-      if (start.ex > 0) { pins.ex = start.ex; P.view.classList.add('keep-tree'); }
-      await layoutPhase({ ex: 0, ed: editorW, ch: 0 }, 420, pins);
-      P.view.classList.remove('keep-tree');
-      applyLayoutAttrs('agent');
-      // Editor stays full size underneath, logo included. The chat slides over it
-      // at its column width, so the composer does not stretch and then snap.
+      // 1. Fold the open panels. Layout, tone and contents stay on the editor.
+      P.view.classList.add('keep-tree');
+      await layoutPhase({ ex: 0, ed: W, ch: 0 }, 420, pins);
+      // 2. Cover the editor with the agent chat, sliding in from the right.
+      //    The editor underneath is not restyled until the sheet covers it.
       [P.ex, P.ed, P.ch].forEach(el => {
         el.style.setProperty('transition', 'none', 'important');
         el.classList.remove('pin');
@@ -187,24 +185,39 @@ async function switchLayout(next) {
       });
       P.ex.style.setProperty('width', '0px', 'important');
       P.ed.style.setProperty('width', W + 'px', 'important');
-      P.ed.style.setProperty('flex', '1 1 auto', 'important');
       P.ch.style.setProperty('width', W + 'px', 'important');
       P.ch.style.transform = 'translateX(100%)';
-      P.view.classList.add('sheet-out', 'reveal-editor');
+      P.view.classList.add('sheet-out', 'agent-cover');
+      const heading = document.getElementById('chat-heading');
+      if (heading) {
+        const c = typeof currentChat === 'function' ? currentChat() : null;
+        const title = chatTitleText(c);
+        heading.textContent = title;
+        heading.title = title;
+        heading.classList.add('is-title');
+      }
       void P.view.offsetWidth;
       const slide = motionMs(520);
       P.ch.style.setProperty('transition', slide ? ('transform ' + slide + 'ms ' + LAYOUT_EASE) : 'none', 'important');
       P.view.classList.add('sheet-go');
       P.ch.style.transform = 'translateX(0)';
       await wait(slide + 40);
+      // 3. The chat now covers the editor. Switch mode underneath it, then
+      //    drop the overlay only once the editor is hidden and the chat fills the row.
+      P.ch.style.setProperty('transition', 'none', 'important');
+      applyLayoutAttrs('agent');
+      typePillLabel(t('agentLabel'));
+      P.view.classList.add('side-only');
+      freezePanels({ ex: 0, ed: 0, ch: W });
+      P.view.classList.remove('sheet-out', 'sheet-go', 'agent-cover', 'keep-tree', 'keep-canvas', 'reveal-editor');
       P.ch.style.transform = '';
-      P.ch.style.removeProperty('transition');
-      P.view.classList.remove('sheet-out', 'sheet-go', 'reveal-editor');
+      void P.view.offsetWidth;
       refreshLayoutLabels();
       renderChatList();
-      if (sideOpen.agent) await layoutPhase({ ex: S, ed: Math.max(0, W - S), ch: W - S }, 380, { ex: S });
+      if (sideOpen.agent) {
+        await layoutPhase({ ex: S, ed: 0, ch: Math.max(0, W - S) }, 380, { ex: S });
+      }
     } else {
-      document.documentElement.dataset.tone = 'editor';
       typePillLabel(t('editorLabel'));
       const openPath = ((document.getElementById('open-path') || {}).textContent || '').trim();
       if (typeof setEditorMark === 'function') setEditorMark(!!openPath);

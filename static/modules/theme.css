@@ -87,9 +87,43 @@ html[data-motion="off"] *:not(.spin):not(.dot)::after {
   top: 0;
   left: 0;
   bottom: 0;
+  width: 100% !important;
   height: 100% !important;
   background: var(--bg-0);
   box-shadow: -18px 0 36px rgba(10, 12, 16, .28);
+}
+/* editor → agent: the sheet is the agent column, but the page tone stays put until it covers the editor */
+#view-main.agent-cover {
+  --col-pad: 22px;
+  --agent-col: 840px;
+  --agent-chat-max: var(--agent-col);
+}
+#view-main.agent-cover #chat-panel > h3,
+#view-main.agent-cover #chat-panel > .status-bar,
+#view-main.agent-cover #chat-panel > .composer,
+#view-main.agent-cover #chat-panel > #attach-chips {
+  width: min(100%, var(--agent-col));
+  min-width: 0;
+  max-width: var(--agent-col);
+  margin-left: auto;
+  margin-right: auto;
+  box-sizing: border-box;
+}
+#view-main.agent-cover #chat-panel > h3 {
+  padding: 0 var(--col-pad);
+  background: transparent;
+  left: 50%;
+  right: auto;
+  width: min(100% - 28px, var(--agent-col));
+  transform: translateX(-50%);
+}
+#view-main.agent-cover .msgs {
+  max-width: var(--agent-col);
+  margin-left: auto;
+  margin-right: auto;
+  width: min(100%, var(--agent-col));
+  box-sizing: border-box;
+  padding: calc(18px + var(--plan-h, 0px)) var(--col-pad) 22px;
 }
 
 /* light theme: higher saturation, still not pure white or pure black */
@@ -122,7 +156,6 @@ html[data-theme="light"] {
   --knob: #f7f8fa;
   --shadow-pop: 0 16px 36px rgba(36, 40, 46, .12), 0 0 0 1px rgba(36, 40, 46, .06);
 }
-html[data-theme="light"] .editor-mark { opacity: .16; }
 html[data-theme="light"] .topbar { box-shadow: 0 1px 0 var(--line); }
 html[data-theme="light"] .run-note,
 html[data-theme="light"] .bench-note {
@@ -313,7 +346,8 @@ html[data-phone="1"].phone-drag.chats-open #chat-panel::before {
   transition: none;
 }
 html[data-phone="1"] .msgs { padding-top: 58px; }
-html[data-phone="1"] .composer { display: flex; justify-content: center; padding: 0 0 14px; }
+html[data-phone="1"] .composer { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 0 14px; }
+html[data-phone="1"] .composer-note { width: 84%; max-width: 520px; }
 html[data-phone="1"] .composer-box {
   width: 84%;
   max-width: 520px;
